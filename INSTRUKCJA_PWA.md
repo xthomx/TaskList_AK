@@ -30,6 +30,12 @@ i (po skonfigurowaniu) synchronizowane z plikami JSON w Twoim OneDrive.
   `...\OneDrive\TaskListAK\prywatny.json`. Lokalizację możesz zmienić w dowolnej chwili (Odłącz i połącz z innym plikiem).
   Excel (jeśli go używasz) działa jak dotąd, niezależnie od tego pliku.
 
+## Synchronizacja automatyczna
+
+Po zalogowaniu aplikacja synchronizuje się sama: przy otwarciu, po powrocie do aplikacji i co minutę. Stan widać w panelu bocznym
+(„☁ Zsynchronizowano o …"); dotknięcie wskaźnika synchronizuje od razu. Gdy logowanie wygaśnie (po 24 h), aplikacja próbuje je
+odnowić sama, bez pytań (najwyżej raz na 30 minut). Jeśli się nie uda, wskaźnik zmienia się na czerwony „⚠" — dotknij go i zaloguj się.
+
 ## 4. Tryb tylko do odczytu (podgląd bez edycji)
 
 W oknie **OneDrive** zaznacz **Tryb tylko do odczytu**. Aplikacja pokazuje wtedy zadania, ale niczego nie zmienia:

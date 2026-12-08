@@ -20,14 +20,21 @@ const redirectUri = () => location.origin + location.pathname;
 /* ---------- logowanie ---------- */
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const rnd = n => b64u(crypto.getRandomValues(new Uint8Array(n)));
-async function login(){
+async function login(silent){
   if(!cfg.clientId) throw new Error("Wpisz Client ID aplikacji (Microsoft Entra).");
   const verifier = rnd(48), state = rnd(12);
   const challenge = b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-  jset(PK, {verifier, state});
+  jset(PK, {verifier, state, silent: !!silent});
   const q = new URLSearchParams({client_id: cfg.clientId, response_type: "code", redirect_uri: redirectUri(), response_mode: "query",
-    scope: SCOPE, state, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account"});
+    scope: SCOPE, state, code_challenge: challenge, code_challenge_method: "S256", prompt: silent ? "none" : "select_account"});
   location.href = AUTH + "authorize?" + q;
+}
+/* automatyczne odnowienie logowania (token SPA wygasa po 24 h): jedno ciche przekierowanie bez pytań,
+   najwyżej raz na 30 min i tylko po wcześniejszym udanym logowaniu — brak pętli */
+const OK = KEY + "_cloudok", SK = KEY + "_cloudsilent";
+async function trySilent(){
+  if(!cfg.clientId || !jget(OK, false) || Date.now() - jget(SK, 0) < 30 * 60000) return false;
+  jset(SK, Date.now()); await login(true); return true;
 }
 async function token(body){
   const r = await fetch(AUTH + "token", {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: new URLSearchParams(body)});
@@ -40,11 +47,14 @@ async function finishLogin(){
   if(!p.has("code") && !p.has("error")) return;
   const pk = jget(PK, {});
   history.replaceState(null, "", location.pathname);
-  if(p.has("error")){ status = "Logowanie przerwane: " + (p.get("error_description") || p.get("error")); return; }
+  if(p.has("error")){
+    status = pk.silent ? "Sesja wygasła — zaloguj się ponownie (automatyczne odnowienie się nie udało)." : "Logowanie przerwane: " + (p.get("error_description") || p.get("error"));
+    return;
+  }
   if(!pk.state || p.get("state") !== pk.state){ status = "Logowanie odrzucone (zły parametr state)."; return; }
   try{
     await token({client_id: cfg.clientId, grant_type: "authorization_code", code: p.get("code"), redirect_uri: redirectUri(), code_verifier: pk.verifier, scope: SCOPE});
-    jset(PK, {}); status = "Zalogowano.";
+    jset(PK, {}); jset(OK, true); status = pk.silent ? "Odnowiono logowanie." : "Zalogowano.";
   }catch(e){ status = e.message; }
 }
 async function access(){
@@ -175,7 +185,8 @@ async function syncCal(cal, path){
   throw new Error("Plik w OneDrive jest zmieniany przez innych — spróbuj za chwilę.");
 }
 async function syncAll(manual){
-  if(busy || !cfg.clientId || !loggedIn() || !started) return;
+  if(busy || !cfg.clientId || !started) return;
+  if(!loggedIn()){ if(jget(OK, false) && !manual) await trySilent().catch(() => {}); return; }
   busy = true; setStatus("Synchronizacja…");
   try{
     const r = [];
@@ -185,6 +196,7 @@ async function syncAll(manual){
     lastOk = new Date().toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit", second: "2-digit"});
     setStatus("Zsynchronizowano o " + lastOk + ".");
   }catch(e){
+    if(e.needLogin && !manual && await trySilent().catch(() => false)) return;      // ciche odnowienie logowania
     setStatus(e.message || String(e));
     if(manual || e.needLogin) note("OneDrive: " + (e.message || e));
   }finally{ busy = false; }
@@ -220,7 +232,17 @@ dlgC.innerHTML = `<form method="dialog"><h2>Synchronizacja z OneDrive</h2><div c
 <div class="actions"><button class="btn primary" type="button" id="cdLogin">Zaloguj</button><button class="btn" type="button" id="cdSync">Synchronizuj teraz</button><button class="btn" type="button" id="cdOut">Wyloguj</button><button class="btn" type="submit" id="cdClose">Zamknij</button></div></form>`;
 document.body.appendChild(dlgC);
 const $ = id => document.getElementById(id);
-function setStatus(s){ status = s; const el = $("cdStatus"); if(el) el.textContent = s || (loggedIn() ? "Zalogowano." : "Nie zalogowano."); }
+const ind = document.createElement("button");           // wskaźnik synchronizacji w panelu bocznym: dotknij, aby zsynchronizować teraz
+ind.type = "button"; ind.className = "syncind"; ind.id = "syncInd"; ind.hidden = true;
+const badge = document.getElementById("roBadge"); if(badge) badge.insertAdjacentElement("afterend", ind);
+ind.onclick = () => { if(loggedIn()) syncAll(true); else btn.click(); };
+function setStatus(s){
+  status = s; const el = $("cdStatus"); if(el) el.textContent = s || (loggedIn() ? "Zalogowano." : "Nie zalogowano.");
+  if(!cfg.clientId){ ind.hidden = true; return; }
+  const bad = !loggedIn() || /wygas|nie udało|błąd|Zaloguj|odrzucon|przerwan|zmieniany/i.test(s || "");
+  ind.hidden = false; ind.classList.toggle("bad", bad);
+  ind.textContent = /^Synchronizacja/.test(s) ? "⟳ Synchronizacja…" : bad ? "⚠ OneDrive: dotknij, aby zalogować / ponowić" : "☁ " + (/^Zsynchronizowano/.test(s) ? s.replace(/\.$/, "") : lastOk ? "Zsynchronizowano o " + lastOk : "OneDrive połączony");
+}
 function readForm(){ cfg = {clientId: $("cdId").value.trim(), groupPath: $("cdGroup").value.trim().replace(/^\/+/, ""), localPath: $("cdLocal").value.trim().replace(/^\/+/, "")}; jset(CK, cfg); }
 function syncRoUi(){ $("cdRo").checked = window.isReadOnly(); $("cdFileBox").hidden = !window.isReadOnly(); }
 $("cdRo").onchange = () => { window.setReadOnly($("cdRo").checked); syncRoUi(); if($("cdRo").checked) setStatus("Tryb tylko do odczytu włączony."); };
@@ -246,7 +268,7 @@ btn.onclick = () => {
 };
 $("cdLogin").onclick = async () => { readForm(); try{ await login(); }catch(e){ setStatus(e.message); } };
 $("cdSync").onclick = () => { readForm(); if(!loggedIn()) setStatus("Najpierw się zaloguj."); else syncAll(true); };
-$("cdOut").onclick = () => { jset(TK, {}); try{ localStorage.removeItem(BK + "group"); localStorage.removeItem(BK + "local"); }catch(e){} setStatus("Wylogowano."); };
+$("cdOut").onclick = () => { jset(TK, {}); jset(OK, false); try{ localStorage.removeItem(BK + "group"); localStorage.removeItem(BK + "local"); }catch(e){} setStatus("Wylogowano."); };
 dlgC.addEventListener("close", readForm);
 btn.querySelectorAll("[data-ic]").forEach(e => { e.innerHTML = ic(e.dataset.ic); });
 dlgC.querySelectorAll("[data-ic]").forEach(e => { e.innerHTML = ic(e.dataset.ic); });
@@ -255,7 +277,8 @@ dlgC.querySelectorAll("[data-ic]").forEach(e => { e.innerHTML = ic(e.dataset.ic)
 (async () => {
   await finishLogin();
   if(status && !$("cdStatus").textContent) setStatus(status);
-  if(!cfg.clientId){ setStatus(""); return; }
+  setStatus(status);
+  if(!cfg.clientId){ return; }
   if(status.startsWith("Zalogowano") || status.startsWith("Logowanie")){ btn.click(); }
   schedule(2500);
 })();

@@ -801,3 +801,5 @@ body.ro .tinp{border-color:transparent;background:transparent}
 #dlg.ro #fColors,#dlg.ro #fCalSeg,#dlg.ro #fPeopleBtn{pointer-events:none;opacity:.7}
 #dlg.ro #recBlock{display:none}
 .rofile{margin-top:8px}
+.syncind{display:block;width:100%;margin:0 0 6px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted);font:inherit;font-size:12.5px;text-align:center;cursor:pointer}
+.syncind.bad{border-color:#d9534f;color:#d9534f}
