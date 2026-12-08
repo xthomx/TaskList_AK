@@ -792,3 +792,12 @@ path.s-ln,g.s-ln path{fill:none}
 .fnote{margin:4px 2px 0;font-size:12px}
 .fdlg .fnote code{overflow-wrap:anywhere}
 .fdlg [hidden],.fbtns [hidden],.fpath[hidden]{display:none!important}
+
+/* ===== tryb tylko do odczytu (PWA) ===== */
+.robadge{margin:2px 0 6px;padding:6px 10px;border:1px dashed var(--accent);border-radius:10px;color:var(--accent);font-size:13px;font-weight:600;text-align:center}
+body.ro #add,body.ro #ppl,body.ro .xdel,body.ro .badd,body.ro .slot-add,body.ro .rzd,body.ro .rz,body.ro .rzs,body.ro .selcell,body.ro .csel,body.ro .selbar,body.ro #fNext,body.ro #del,body.ro #save,body.ro #imp,body.ro #gimp,body.ro #mailOpen{display:none!important}
+body.ro .ccheck,body.ro .tinp{pointer-events:none}
+body.ro .tinp{border-color:transparent;background:transparent}
+#dlg.ro #fColors,#dlg.ro #fCalSeg,#dlg.ro #fPeopleBtn{pointer-events:none;opacity:.7}
+#dlg.ro #recBlock{display:none}
+.rofile{margin-top:8px}

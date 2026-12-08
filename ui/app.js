@@ -56,6 +56,25 @@ let view = "month", layout = "board";      // layout: tydzień/dzień jako kafel
 let cur = new Date(); cur.setHours(0,0,0,0);
 let drag = null;                 // {id, offY}
 let started = false, readOnly = false, saveTimer = null, chain = Promise.resolve();
+/* tryb „tylko do odczytu” (wersja PWA / telefon): bez edycji zadań i bez zapisu do OneDrive; dane tylko się wczytuje */
+let roMode = false;
+const RO_SEL = ".ccheck,[data-check],.xdel,[data-del],[data-sel],[data-mv],[data-sel-id],[data-sel-all],.selbar,.badd,[data-add],[data-addslot],.tinp,[data-rzd],[data-rz],[data-rzs],#add,#ppl,#fNext,#del,#imp,#gimp,#xlsImpL,#gxlsImp,#mailOpen";
+function setReadOnly(on){
+  roMode = !!on; document.body.classList.toggle("ro", roMode);
+  const b = document.getElementById("roBadge"); if(b) b.hidden = !roMode;
+  if(!DESKTOP){ try{ localStorage.setItem(KEY + "_ro", roMode ? "1" : "0"); }catch(e){} }
+  if(started) render();
+}
+window.setReadOnly = setReadOnly; window.isReadOnly = () => roMode;
+for(const ev of ["click", "dblclick", "mousedown", "dragstart", "drop", "change", "input", "contextmenu", "keydown"]){
+  document.addEventListener(ev, e => {                    // w trybie tylko do odczytu zablokuj każdą zmianę, zanim dotrze do właściwej obsługi
+    if(!roMode || !e.target || !e.target.closest) return;
+    if(ev === "dragstart" || ev === "drop" || ev === "contextmenu" || e.target.closest(RO_SEL)){
+      if(ev === "keydown" && e.key === "Tab") return;
+      e.stopImmediatePropagation(); if(ev !== "change" && ev !== "input") e.preventDefault();
+    }
+  }, true);
+}
 const api = () => window.pywebview && window.pywebview.api;
 const errText = e => (e && (e.message || e.toString())) || "nieznany błąd";
 function note(msg, ok){ const el = document.getElementById("note"); el.textContent = msg || ""; el.hidden = !msg; el.classList.toggle("ok", !!ok); }
@@ -639,14 +658,23 @@ const byId = id => tasks.find(t => t.id === id);
 /* ================= dialog ================= */
 const dlg = document.getElementById("dlg");
 let editing = null;
+function dlgReadOnly(on){          // okno zadania w trybie tylko do odczytu: podgląd bez możliwości zmiany
+  dlg.classList.toggle("ro", on);
+  dlg.querySelectorAll("input, select, textarea").forEach(el => {
+    if(el.type === "text" || el.tagName === "TEXTAREA") el.readOnly = on; else if(on) el.disabled = true;
+  });
+  if(!on) syncMulti();
+}
 function openDialog(id, date, start, pre){          // pre = {title, notes} — wstępnie wypełnione np. z maila
+  if(roMode && !id) return;
   editing = id ? byId(id) : null;
   const preset = !editing ? presetPersons() : [];
   const d0 = date || iso(cur);
   const pd = (pre && pre.date) || d0, hasTime = pre && pre.date;       // termin z Outlooka: dokładnie jego dzień i godziny
   const ps = hasTime ? (pre.start || "") : (start || "");
   const t = editing || {title: (pre && pre.title) || "", date: pd, end_date: (pre && pre.end_date) || pd, start: ps, end: hasTime ? (pre.end || (ps ? toHM(toMin(ps)+60) : "")) : (start ? toHM(toMin(start)+60) : ""), priority:1, status:"pending", progress:0, notes: (pre && pre.notes) || "", assignees: preset, series: "", calendar: curCal};
-  document.getElementById("dlgTitle").textContent = editing ? "Edytuj zadanie" : "Nowe zadanie";
+  dlg.querySelectorAll("input:not([type=text]), select").forEach(el => { el.disabled = false; });      // po poprzednim podglądzie
+  document.getElementById("dlgTitle").textContent = roMode ? "Zadanie (tylko do odczytu)" : editing ? "Edytuj zadanie" : "Nowe zadanie";
   fTitle.value = t.title; fDate.value = t.date; fDate2.value = isMulti(t) ? endOf(t) : ""; fPrio.value = t.priority;
   fStart.value = t.start; fEnd.value = t.end; fNotes.value = t.notes || "";
   draft = {status: t.status, progress: t.progress}; syncDraft();
@@ -664,7 +692,8 @@ function openDialog(id, date, start, pre){          // pre = {title, notes} — 
   }
   document.getElementById("del").style.visibility = editing ? "visible" : "hidden";
   fNext.style.visibility = "visible";
-  dlg.showModal(); fTitle.focus();
+  dlgReadOnly(roMode);
+  dlg.showModal(); if(!roMode) fTitle.focus();
 }
 // wybór koloru zadania w oknie edycji: ↺ = domyślny (wg priorytetu), paleta, własny kolor
 let draftColor = "", draftCal = "local";
@@ -770,6 +799,7 @@ function makeSeries(first, kind, count, until){
 }
 
 form.addEventListener("submit", e => {
+  if(roMode) return;
   if(e.submitter && e.submitter.value !== "save") return;
   const t = editing || {id: uid(), series: ""};
   const d1 = fDate.value, d2 = fDate2.value && fDate2.value > d1 ? fDate2.value : d1, multi = d2 > d1;
@@ -1753,8 +1783,9 @@ async function boot(){
       try{ const c = localStorage.getItem(KEY + "_cal") || ""; curCal = c.startsWith("group") ? "group" : "local"; calOnly = c.endsWith("|only"); }catch(e){}
       try{ dayMode = localStorage.getItem(KEY + "_daymode") === "sections" ? "sections" : "hours"; }catch(e){}
       try{ collapsedSecs = new Set(JSON.parse(localStorage.getItem(KEY + "_collapsed") || "[]")); }catch(e){} applyCollapsed();
-      if(!d || !d.tasks.length) d = seed();
-      tasks = d.tasks; people = d.people; save();
+      try{ setReadOnly(localStorage.getItem(KEY + "_ro") === "1"); }catch(e){}
+      if(!d || !d.tasks.length) d = roMode ? {people: [], tasks: []} : seed();      // w trybie tylko do odczytu bez przykładowych zadań
+      tasks = d.tasks; people = d.people; if(!roMode) save();
     }
   }catch(e){ readOnly = true; note("Nie udało się wczytać zadań: " + errText(e)); }
   render(); initUpdates(); scheduleSync(3000);

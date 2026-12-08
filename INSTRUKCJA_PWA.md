@@ -30,6 +30,18 @@ i (po skonfigurowaniu) synchronizowane z plikami JSON w Twoim OneDrive.
   `...\OneDrive\TaskListAK\prywatny.json`. Lokalizację możesz zmienić w dowolnej chwili (Odłącz i połącz z innym plikiem).
   Excel (jeśli go używasz) działa jak dotąd, niezależnie od tego pliku.
 
+## 4. Tryb tylko do odczytu (podgląd bez edycji)
+
+W oknie **OneDrive** zaznacz **Tryb tylko do odczytu**. Aplikacja pokazuje wtedy zadania, ale niczego nie zmienia:
+znikają przyciski dodawania, usuwania, edycji, przeciągania i zaznaczania, a kliknięcie zadania otwiera podgląd.
+Nic nie jest zapisywane do OneDrive.
+
+* **Bez logowania do Entra:** w trybie tylko do odczytu pojawiają się przyciski **Wczytaj plik Prywatny…** i
+  **Wczytaj plik Grupowy…**. Wybierz plik JSON w aplikacji **Pliki** (OneDrive), np. `TaskListAK/prywatny.json`.
+  Aby odświeżyć dane, wskaż plik ponownie (plik musi być pobrany na telefon).
+* **Z logowaniem:** jeśli zalogujesz się do OneDrive, aplikacja co minutę tylko odczytuje pliki i odświeża podgląd.
+* Wyłączenie trybu przywraca zwykłą pracę (edycję i synchronizację dwukierunkową).
+
 ## Ograniczenia
 
 * Przypomnienia (okienko + dźwięk) działają tylko, gdy aplikacja jest otwarta (iOS nie pozwala stronie dzwonić w tle).

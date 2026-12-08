@@ -154,6 +154,11 @@ async function syncCal(cal, path){
   for(let i = 0; i < 4; i++){
     const mine = part(cal), remote = await readRemote(path), theirs = remote ? remote.doc : {people: [], tasks: []};
     const clean = {people: theirs.people.filter(p => p && p.id && p.name), tasks: theirs.tasks.map(t => Object.assign({}, t, {calendar: cal}))};
+    if(window.isReadOnly()){                           // tylko do odczytu: pobierz stan z OneDrive, nic nie zapisuj
+      if(!remote || same(sorted(clean), sorted(mine))) return "";
+      applyMerged(cal, clean); window.__cloudApply = true; try{ render(); }finally{ window.__cloudApply = false; }
+      return "odświeżono";
+    }
     const {merged, rep} = merge(jget(BK + cal, null), mine, clean, cal);
     const mergedDoc = {people: merged.people, tasks: merged.tasks.map(t => Object.assign({}, t))};
     if(!same(sorted(mergedDoc), sorted(clean))){
@@ -205,13 +210,37 @@ dlgC.innerHTML = `<form method="dialog"><h2>Synchronizacja z OneDrive</h2><div c
 <label>Plik kalendarza grupowego (w OneDrive)</label><input type="text" id="cdGroup" autocomplete="off" autocapitalize="off" spellcheck="false">
 <label>Plik kalendarza prywatnego (ten sam co na komputerze; puste = tylko na tym telefonie)</label><input type="text" id="cdLocal" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="TaskListAK/prywatny.json">
 <p class="hint">Adres powrotu do wpisania w Entra: <code id="cdUri"></code></p>
+<label class="chk"><input type="checkbox" id="cdRo"> Tryb tylko do odczytu (bez edycji zadań i bez zapisu do OneDrive)</label>
+<div class="rofile" id="cdFileBox" hidden>
+<p class="hint">Bez logowania: wskaż plik JSON z OneDrive (aplikacja Pliki → OneDrive) i wczytaj go do podglądu. Aby odświeżyć dane, wskaż plik ponownie.</p>
+<div class="fbtns"><button class="btn" type="button" id="cdFileL"><i data-ic="user"></i>Wczytaj plik Prywatny…</button><button class="btn" type="button" id="cdFileG"><i data-ic="users"></i>Wczytaj plik Grupowy…</button></div>
+<input type="file" id="cdFile" accept=".json,application/json,text/plain" hidden>
+</div>
 <p id="cdStatus" role="status"></p></div>
 <div class="actions"><button class="btn primary" type="button" id="cdLogin">Zaloguj</button><button class="btn" type="button" id="cdSync">Synchronizuj teraz</button><button class="btn" type="button" id="cdOut">Wyloguj</button><button class="btn" type="submit" id="cdClose">Zamknij</button></div></form>`;
 document.body.appendChild(dlgC);
 const $ = id => document.getElementById(id);
 function setStatus(s){ status = s; const el = $("cdStatus"); if(el) el.textContent = s || (loggedIn() ? "Zalogowano." : "Nie zalogowano."); }
 function readForm(){ cfg = {clientId: $("cdId").value.trim(), groupPath: $("cdGroup").value.trim().replace(/^\/+/, ""), localPath: $("cdLocal").value.trim().replace(/^\/+/, "")}; jset(CK, cfg); }
+function syncRoUi(){ $("cdRo").checked = window.isReadOnly(); $("cdFileBox").hidden = !window.isReadOnly(); }
+$("cdRo").onchange = () => { window.setReadOnly($("cdRo").checked); syncRoUi(); if($("cdRo").checked) setStatus("Tryb tylko do odczytu włączony."); };
+let fileCal = "local";
+$("cdFileL").onclick = () => { fileCal = "local"; $("cdFile").value = ""; $("cdFile").click(); };
+$("cdFileG").onclick = () => { fileCal = "group"; $("cdFile").value = ""; $("cdFile").click(); };
+$("cdFile").onchange = async () => {
+  const f = $("cdFile").files && $("cdFile").files[0]; if(!f) return;
+  try{
+    let doc = JSON.parse((await f.text()).replace(/^﻿/, ""));
+    if(Array.isArray(doc)) doc = {people: [], tasks: doc};
+    if(!doc || !Array.isArray(doc.tasks)) throw new Error("to nie jest plik kalendarza");
+    const clean = {people: (Array.isArray(doc.people) ? doc.people : []).filter(p => p && p.id && p.name), tasks: doc.tasks.map(t => Object.assign({}, t, {calendar: fileCal}))};
+    applyMerged(fileCal, clean); origSave(); render();
+    const n = clean.tasks.length, name = fileCal === "group" ? "Grupowy" : "Prywatny";
+    setStatus("Wczytano plik " + name + " (" + f.name + "): " + n + " zadań."); note("Wczytano plik " + name + ": " + n + " zadań.", true);
+  }catch(e){ setStatus("Nie udało się wczytać pliku: " + (e.message || e)); }
+};
 btn.onclick = () => {
+  syncRoUi();
   $("cdId").value = cfg.clientId; $("cdGroup").value = cfg.groupPath; $("cdLocal").value = cfg.localPath; $("cdUri").textContent = redirectUri();
   setStatus(status); dlgC.showModal();
 };
@@ -220,6 +249,7 @@ $("cdSync").onclick = () => { readForm(); if(!loggedIn()) setStatus("Najpierw si
 $("cdOut").onclick = () => { jset(TK, {}); try{ localStorage.removeItem(BK + "group"); localStorage.removeItem(BK + "local"); }catch(e){} setStatus("Wylogowano."); };
 dlgC.addEventListener("close", readForm);
 btn.querySelectorAll("[data-ic]").forEach(e => { e.innerHTML = ic(e.dataset.ic); });
+dlgC.querySelectorAll("[data-ic]").forEach(e => { e.innerHTML = ic(e.dataset.ic); });
 
 /* ---------- start ---------- */
 (async () => {
